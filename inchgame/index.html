@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Tap-to-Run Chaser</title>
+  <style>
+    body {
+      margin: 0;
+      background: #1a1a2e;
+      color: #fff;
+      font-family: system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+    }
+    canvas {
+      background: #16213e;
+      border: 3px solid #0f3460;
+      border-radius: 6px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    }
+    .controls {
+      margin-top: 12px;
+      color: #a2a8d3;
+      font-size: 15px;
+    }
+    kbd {
+      background: #0f3460;
+      padding: 3px 8px;
+      border-radius: 4px;
+      border: 1px solid #e94560;
+      color: #fff;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+
+  <canvas id="gameCanvas" width="800" height="300"></canvas>
+  <div class="controls">
+    Rapidly tap <kbd>SPACE</kbd> to run &bull; Press <kbd>Z</kbd> to jump &bull; Press <kbd>R</kbd> to restart
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // Game constants
+    const GROUND_Y = 250;
+    const GRAVITY = 0.65;
+    const JUMP_FORCE = -12;
+    const CHASER_BASE_SPEED = 4.2;
+
+    // Game state
+    let gameOver = false;
+    let distance = 0;
+    let frameCount = 0;
+
+    // Entities
+    const player = {
+      x: 260,
+      y: GROUND_Y - 40,
+      width: 30,
+      height: 40,
+      vy: 0,
+      speed: 0,
+      maxSpeed: 12,
+      friction: 0.96,
+      grounded: true,
+      stumbleTimer: 0
+    };
+
+    const chaser = {
+      x: 40, // Distance behind player on screen is tracked via relative gap
+      gap: 200, // Pixels behind the player
+      width: 45,
+      height: 55
+    };
+
+    let obstacles = [];
+
+    // Input handling (prevent holding Spacebar to auto-run)
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (!gameOver) {
+          // Gain speed on tap (reduced boost if currently stumbling)
+          const boost = player.stumbleTimer > 0 ? 1.0 : 2.2;
+          player.speed = Math.min(player.maxSpeed, player.speed + boost);
+        }
+      }
+
+      if (e.code === 'KeyZ') {
+        if (!gameOver && player.grounded) {
+          player.vy = JUMP_FORCE;
+          player.grounded = false;
+        }
+      }
+
+      if (e.code === 'Space' && gameOver) {
+        resetGame();
+      }
+    });
+
+    function resetGame() {
+      gameOver = false;
+      distance = 0;
+      frameCount = 0;
+      player.y = GROUND_Y - player.height;
+      player.vy = 0;
+      player.speed = 0;
+      player.grounded = true;
+      player.stumbleTimer = 0;
+      chaser.gap = 200;
+      obstacles = [];
+    }
+
+    function spawnObstacle() {
+      const height = 25 + Math.random() * 20;
+      obstacles.push({
+        x: canvas.width + 20,
+        y: GROUND_Y - height,
+        width: 25,
+        height: height,
+        tripped: false
+      });
+    }
+
+    function update() {
+      if (gameOver) return;
+      frameCount++;
+
+      // Apply player friction and stumble recovery
+      player.speed *= player.friction;
+      if (player.speed < 0.05) player.speed = 0;
+      if (player.stumbleTimer > 0) player.stumbleTimer--;
+
+      // Vertical physics (Jumping)
+      player.vy += GRAVITY;
+      player.y += player.vy;
+
+      if (player.y >= GROUND_Y - player.height) {
+        player.y = GROUND_Y - player.height;
+        player.vy = 0;
+        player.grounded = true;
+      }
+
+      // Advance world distance based on player speed
+      distance += player.speed * 0.1;
+
+      // Chaser logic: Chaser moves at a steady pace that slowly ramps up over time
+      const currentChaserSpeed = CHASER_BASE_SPEED + (distance * 0.002);
+      const speedDiff = player.speed - currentChaserSpeed;
+      
+      // Update gap between chaser and player (capped so player doesn't run off-screen)
+      chaser.gap = Math.min(240, chaser.gap + speedDiff * 0.35);
+
+      if (chaser.gap <= 0) {
+        chaser.gap = 0;
+        gameOver = true;
+      }
+
+      // Spawn obstacles based on distance/time
+      if (frameCount % 95 === 0 && player.speed > 1) {
+        spawnObstacle();
+      }
+
+      // Move and check obstacles
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        let obs = obstacles[i];
+        obs.x -= player.speed;
+
+        // AABB Collision Detection
+        const hit =
+          player.x < obs.x + obs.width &&
+          player.x + player.width > obs.x &&
+          player.y < obs.y + obs.height &&
+          player.y + player.height > obs.y;
+
+        // Failing a jump: Stumble & lose speed instead of instant death
+        if (hit && !obs.tripped) {
+          obs.tripped = true;
+          player.speed *= 0.25;       // Lose 75% momentum
+          player.stumbleTimer = 35;   // Brief recovery window
+          chaser.gap -= 35;           // Chaser lunges closer
+        }
+
+        // Remove off-screen obstacles
+        if (obs.x + obs.width < 0) {
+          obstacles.splice(i, 1);
+        }
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Ground
+      ctx.fillStyle = '#0f3460';
+      ctx.fillRect(0, GROUND_Y, canvas.width, canvas.height - GROUND_Y);
+
+      // Scrolling ground markers for speed feedback
+      ctx.fillStyle = '#533483';
+      const offset = (distance * 10) % 80;
+      for (let x = -offset; x < canvas.width; x += 80) {
+        ctx.fillRect(x, GROUND_Y + 8, 30, 4);
+      }
+
+      // Obstacles
+      obstacles.forEach((obs) => {
+        ctx.fillStyle = obs.tripped ? '#555' : '#f9a826';
+        ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+      });
+
+      // Player (flashes white/red when stumbling)
+      ctx.fillStyle = player.stumbleTimer > 0 && frameCount % 6 < 3 ? '#fff' : '#4ecca3';
+      ctx.fillRect(player.x, player.y, player.width, player.height);
+
+      // Chaser (positioned relative to player's gap)
+      const chaserDrawX = player.x - chaser.gap - chaser.width;
+      ctx.fillStyle = '#e94560';
+      ctx.fillRect(chaserDrawX, GROUND_Y - chaser.height, chaser.width, chaser.height);
+
+      // HUD: Distance & Speed Meter
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 18px system-ui';
+      ctx.fillText(`Distance: ${Math.floor(distance)}m`, 20, 32);
+
+      // Speed Bar
+      ctx.fillStyle = '#0f3460';
+      ctx.fillRect(20, 45, 150, 12);
+      ctx.fillStyle = '#4ecca3';
+      ctx.fillRect(20, 45, (player.speed / player.maxSpeed) * 150, 12);
+
+      // Game Over Screen
+      if (gameOver) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = '#e94560';
+        ctx.font = 'bold 42px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText('CAUGHT!', canvas.width / 2, canvas.height / 2 - 10);
+
+        ctx.fillStyle = '#fff';
+        ctx.font = '20px system-ui';
+        ctx.fillText(`Final Distance: ${Math.floor(distance)}m — Press R to Restart`, canvas.width / 2, canvas.height / 2 + 30);
+        ctx.textAlign = 'left';
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    loop();
+  </script>
+</body>
+</html>
