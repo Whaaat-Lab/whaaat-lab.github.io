@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Tap-to-Run Chaser</title>
+  <title>Worm Runner</title>
   <style>
     body {
       margin: 0;
-      background: #1a1a2e;
+      background: #444444;
       color: #fff;
-      font-family: system-ui, sans-serif;
+      font-family: 'Comic Sans MS', cursive;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -16,14 +16,14 @@
       height: 100vh;
     }
     canvas {
-      background: #16213e;
-      border: 3px solid #0f3460;
-      border-radius: 6px;
+      background: #b5e4e8;
+/*      border: 3px solid #0f3460;
+      border-radius: 6px;*/
       box-shadow: 0 10px 30px rgba(0,0,0,0.5);
     }
     .controls {
       margin-top: 12px;
-      color: #a2a8d3;
+      color: #ffcd8f;
       font-size: 15px;
     }
     kbd {
@@ -40,7 +40,7 @@
 
   <canvas id="gameCanvas" width="800" height="300"></canvas>
   <div class="controls">
-    Rapidly tap <kbd>SPACE</kbd> to run &bull; Press <kbd>Z</kbd> to jump &bull; Press <kbd>R</kbd> to restart
+    Rapidly pull to inch forward &bull; Long pull to jump
   </div>
 
   <script>
@@ -58,25 +58,59 @@
     let distance = 0;
     let frameCount = 0;
 
+    // Load Sprites
+    let playerSprites = [];
+    let playerSpritesIndex = 0;
+
+    let chaserSprites = [];
+    let chaserSpritesIndex = 0;
+
+    for (let i =0; i < 2; i++){
+      let playerSprite = new Image();
+      playerSprite.src = `images/inchimages/inch${i}.png`;
+      playerSprites.push(playerSprite);
+    }
+
+    for (let i =0; i < 12; i++){
+      let chaserSprite = new Image();
+      chaserSprite.src = `images/inchimages/chaser${i}.png`;
+      chaserSprites.push(chaserSprite);
+    }
+    // Load Audio
+    let moveSound = new Audio("images/inchimages/worm1.wav");
+    let jumpSound = new Audio("images/inchimages/worm2.wav");
+    moveSound.preload = 'auto';
+    moveSound.load();
+    jumpSound.preload = 'auto';
+    jumpSound.load();
+
+    let bgm = new Audio("images/inchimages/chase.mp3");
+    bgm.load();
+
+    let nomnom = new Audio("images/inchimages/nomnom.wav");
+    let dieSound1 = new Audio("images/inchimages/ohno.wav");
+    let hitSound = new Audio ("images/inchimages/hit1.wav");
+
     // Entities
     const player = {
-      x: 260,
+      x: 200,
       y: GROUND_Y - 40,
-      width: 30,
-      height: 40,
+      width: 60,
+      height: 25,
       vy: 0,
       speed: 0,
       maxSpeed: 12,
       friction: 0.96,
       grounded: true,
       stumbleTimer: 0
-    };
+
+      };
 
     const chaser = {
       x: 40, // Distance behind player on screen is tracked via relative gap
       gap: 200, // Pixels behind the player
-      width: 45,
-      height: 55
+      width: 61,
+      height: 75
     };
 
     let obstacles = [];
@@ -89,22 +123,31 @@
         e.preventDefault();
         if (!gameOver) {
           // Gain speed on tap (reduced boost if currently stumbling)
-          const boost = player.stumbleTimer > 0 ? 1.0 : 2.2;
+          const boost = player.stumbleTimer > 0 ? 1.0 : 2;
           player.speed = Math.min(player.maxSpeed, player.speed + boost);
+          playerSpritesIndex++; //each button push advances animation frame
+          playerSpritesIndex %= playerSprites.length;
+          moveSound.play();
+          bgm.play();
+          bgm.volume = 0.5;
         }
       }
 
       if (e.code === 'KeyZ') {
         if (!gameOver && player.grounded) {
+          const jumpBoost = 1.7;
           player.vy = JUMP_FORCE;
+          player.speed = Math.min(player.maxSpeed, player.speed + jumpBoost);
           player.grounded = false;
+          jumpSound.play();
         }
       }
 
-      if (e.code === 'Space' && gameOver) {
+      if (e.code === 'KeyZ' && gameOver) {
         resetGame();
       }
     });
+
 
     function resetGame() {
       gameOver = false;
@@ -130,6 +173,11 @@
       });
     }
 
+    function animateChaser(){
+      chaserSpritesIndex++;
+      chaserSpritesIndex %= chaserSprites.length;
+    }
+
     function update() {
       if (gameOver) return;
       frameCount++;
@@ -153,15 +201,17 @@
       distance += player.speed * 0.1;
 
       // Chaser logic: Chaser moves at a steady pace that slowly ramps up over time
-      const currentChaserSpeed = CHASER_BASE_SPEED + (distance * 0.002);
+      const currentChaserSpeed = CHASER_BASE_SPEED + (distance * 0.003);
       const speedDiff = player.speed - currentChaserSpeed;
       
       // Update gap between chaser and player (capped so player doesn't run off-screen)
       chaser.gap = Math.min(240, chaser.gap + speedDiff * 0.35);
 
-      if (chaser.gap <= 0) {
+      if (chaser.gap <= -10) {
         chaser.gap = 0;
         gameOver = true;
+        bgm.pause();
+        bgm.currentTime =0;
       }
 
       // Spawn obstacles based on distance/time
@@ -186,7 +236,8 @@
           obs.tripped = true;
           player.speed *= 0.25;       // Lose 75% momentum
           player.stumbleTimer = 35;   // Brief recovery window
-          chaser.gap -= 35;           // Chaser lunges closer
+          chaser.gap -= 5;           // Chaser lunges closer
+          hitSound.play();
         }
 
         // Remove off-screen obstacles
@@ -197,6 +248,7 @@
     }
 
     function draw() {
+
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       // Ground
@@ -204,7 +256,7 @@
       ctx.fillRect(0, GROUND_Y, canvas.width, canvas.height - GROUND_Y);
 
       // Scrolling ground markers for speed feedback
-      ctx.fillStyle = '#533483';
+      ctx.fillStyle = '#ffe666';
       const offset = (distance * 10) % 80;
       for (let x = -offset; x < canvas.width; x += 80) {
         ctx.fillRect(x, GROUND_Y + 8, 30, 4);
@@ -212,29 +264,29 @@
 
       // Obstacles
       obstacles.forEach((obs) => {
-        ctx.fillStyle = obs.tripped ? '#555' : '#f9a826';
+        ctx.fillStyle = obs.tripped ? '#bfe3e7' : '#f9a826';
         ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
       });
 
       // Player (flashes white/red when stumbling)
-      ctx.fillStyle = player.stumbleTimer > 0 && frameCount % 6 < 3 ? '#fff' : '#4ecca3';
-      ctx.fillRect(player.x, player.y, player.width, player.height);
+      // ctx.fillStyle = player.stumbleTimer > 0 && frameCount % 6 < 3 ? '#fff' : '#4ecca3';
+      // ctx.fillRect(player.x, player.y, player.width, player.height);
+      ctx.drawImage(playerSprites[playerSpritesIndex], player.x, player.y, player.width+15, player.height);
 
       // Chaser (positioned relative to player's gap)
       const chaserDrawX = player.x - chaser.gap - chaser.width;
-      ctx.fillStyle = '#e94560';
-      ctx.fillRect(chaserDrawX, GROUND_Y - chaser.height, chaser.width, chaser.height);
+      // ctx.fillStyle = '#e94560';
+      // ctx.fillRect(chaserDrawX, GROUND_Y - chaser.height, chaser.width, chaser.height);
+      ctx.drawImage(chaserSprites[chaserSpritesIndex], chaserDrawX, GROUND_Y-chaser.height, chaser.width, chaser.height);
+      animateChaser();
+
+      
 
       // HUD: Distance & Speed Meter
       ctx.fillStyle = '#fff';
-      ctx.font = 'bold 18px system-ui';
-      ctx.fillText(`Distance: ${Math.floor(distance)}m`, 20, 32);
+      ctx.font = '18px Comic Sans MS';
+      ctx.fillText(`Distance: ${Math.floor(distance)}”`, 20, 32);
 
-      // Speed Bar
-      ctx.fillStyle = '#0f3460';
-      ctx.fillRect(20, 45, 150, 12);
-      ctx.fillStyle = '#4ecca3';
-      ctx.fillRect(20, 45, (player.speed / player.maxSpeed) * 150, 12);
 
       // Game Over Screen
       if (gameOver) {
@@ -242,15 +294,18 @@
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
         ctx.fillStyle = '#e94560';
-        ctx.font = 'bold 42px system-ui';
+        ctx.font = 'bold 42px Comic Sans MS';
         ctx.textAlign = 'center';
-        ctx.fillText('CAUGHT!', canvas.width / 2, canvas.height / 2 - 10);
+        ctx.fillText('BUSTED!', canvas.width / 2, canvas.height / 2 - 10);
 
         ctx.fillStyle = '#fff';
-        ctx.font = '20px system-ui';
-        ctx.fillText(`Final Distance: ${Math.floor(distance)}m — Press R to Restart`, canvas.width / 2, canvas.height / 2 + 30);
+        ctx.font = '30px Comic Sans MS';
+        ctx.fillText(`Final Distance: ${Math.floor(distance)} inches — Pull to Restart`, canvas.width / 2, canvas.height / 2 + 30);
         ctx.textAlign = 'left';
       }
+
+
+
     }
 
     function loop() {
