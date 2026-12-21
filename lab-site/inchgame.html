@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Worm Runner</title>
+  <title>Worm Runner for Nullport</title>
   <style>
     body {
       margin: 0;
@@ -17,8 +17,6 @@
     }
     canvas {
       background: #b5e4e8;
-/*      border: 3px solid #0f3460;
-      border-radius: 6px;*/
       box-shadow: 0 10px 30px rgba(0,0,0,0.5);
     }
     .controls {
@@ -61,7 +59,6 @@
     // Load Sprites
     let playerSprites = [];
     let playerSpritesIndex = 0;
-
     let chaserSprites = [];
     let chaserSpritesIndex = 0;
 
@@ -76,20 +73,25 @@
       chaserSprite.src = `images/inchimages/chaser${i}.png`;
       chaserSprites.push(chaserSprite);
     }
+
     // Load Audio
     let moveSound = new Audio("images/inchimages/worm1.wav");
     let jumpSound = new Audio("images/inchimages/worm2.wav");
+    let nomnom = new Audio("images/inchimages/nomnom.wav");
+    let dieSound1 = new Audio("images/inchimages/ohno.wav");
+    let hitSound = new Audio ("images/inchimages/hit1.wav");
+    
     moveSound.preload = 'auto';
     moveSound.load();
     jumpSound.preload = 'auto';
     jumpSound.load();
+    hitSound.preload = 'auto';
+    hitSound.load();
 
     let bgm = new Audio("images/inchimages/chase.mp3");
     bgm.load();
 
-    let nomnom = new Audio("images/inchimages/nomnom.wav");
-    let dieSound1 = new Audio("images/inchimages/ohno.wav");
-    let hitSound = new Audio ("images/inchimages/hit1.wav");
+    
 
     // Entities
     const player = {
@@ -122,7 +124,7 @@
       if (e.code === 'Space') {
         e.preventDefault();
         if (!gameOver) {
-          // Gain speed on tap (reduced boost if currently stumbling)
+          // Gain speed on tap, reduce boost if stumbling
           const boost = player.stumbleTimer > 0 ? 1.0 : 2;
           player.speed = Math.min(player.maxSpeed, player.speed + boost);
           playerSpritesIndex++; //each button push advances animation frame
@@ -135,7 +137,7 @@
 
       if (e.code === 'KeyZ') {
         if (!gameOver && player.grounded) {
-          const jumpBoost = 1.7;
+          const jumpBoost = 2;
           player.vy = JUMP_FORCE;
           player.speed = Math.min(player.maxSpeed, player.speed + jumpBoost);
           player.grounded = false;
@@ -201,14 +203,16 @@
       distance += player.speed * 0.1;
 
       // Chaser logic: Chaser moves at a steady pace that slowly ramps up over time
-      const currentChaserSpeed = CHASER_BASE_SPEED + (distance * 0.003);
+      const currentChaserSpeed = CHASER_BASE_SPEED + (distance * 0.002);
       const speedDiff = player.speed - currentChaserSpeed;
       
       // Update gap between chaser and player (capped so player doesn't run off-screen)
       chaser.gap = Math.min(240, chaser.gap + speedDiff * 0.35);
 
-      if (chaser.gap <= -10) {
-        chaser.gap = 0;
+      //Game Over if Domo catches Inch
+      if (chaser.gap <= -25) {
+        chaser.gap = -25;
+        dieSound1.play();
         gameOver = true;
         bgm.pause();
         bgm.currentTime =0;
@@ -248,14 +252,14 @@
     }
 
     function draw() {
-
+      // Canvas
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       // Ground
       ctx.fillStyle = '#0f3460';
       ctx.fillRect(0, GROUND_Y, canvas.width, canvas.height - GROUND_Y);
 
-      // Scrolling ground markers for speed feedback
+      // Scrolling ground markers
       ctx.fillStyle = '#ffe666';
       const offset = (distance * 10) % 80;
       for (let x = -offset; x < canvas.width; x += 80) {
@@ -268,25 +272,18 @@
         ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
       });
 
-      // Player (flashes white/red when stumbling)
-      // ctx.fillStyle = player.stumbleTimer > 0 && frameCount % 6 < 3 ? '#fff' : '#4ecca3';
-      // ctx.fillRect(player.x, player.y, player.width, player.height);
-      ctx.drawImage(playerSprites[playerSpritesIndex], player.x, player.y, player.width+15, player.height);
+      // Inch
+      ctx.drawImage(playerSprites[playerSpritesIndex], player.x, player.y+2, player.width+15, player.height);
 
-      // Chaser (positioned relative to player's gap)
+      // Domo
       const chaserDrawX = player.x - chaser.gap - chaser.width;
-      // ctx.fillStyle = '#e94560';
-      // ctx.fillRect(chaserDrawX, GROUND_Y - chaser.height, chaser.width, chaser.height);
-      ctx.drawImage(chaserSprites[chaserSpritesIndex], chaserDrawX, GROUND_Y-chaser.height, chaser.width, chaser.height);
+      ctx.drawImage(chaserSprites[chaserSpritesIndex], chaserDrawX, GROUND_Y-chaser.height+3, chaser.width, chaser.height);
       animateChaser();
 
-      
-
-      // HUD: Distance & Speed Meter
+      // Distance Score
       ctx.fillStyle = '#fff';
       ctx.font = '18px Comic Sans MS';
       ctx.fillText(`Distance: ${Math.floor(distance)}”`, 20, 32);
-
 
       // Game Over Screen
       if (gameOver) {
@@ -300,7 +297,7 @@
 
         ctx.fillStyle = '#fff';
         ctx.font = '30px Comic Sans MS';
-        ctx.fillText(`Final Distance: ${Math.floor(distance)} inches — Pull to Restart`, canvas.width / 2, canvas.height / 2 + 30);
+        ctx.fillText(`Distance: ${Math.floor(distance)}” — Long Pull to Restart`, canvas.width / 2, canvas.height / 2 + 30);
         ctx.textAlign = 'left';
       }
 
